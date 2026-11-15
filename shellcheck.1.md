@@ -309,11 +309,11 @@ Valid keys are:
 :   Add a directory to the search path for `source`/`.` statements (by default,
     only ShellCheck's working directory is included). Absolute paths will also
     be rooted in these paths. The special path `SCRIPTDIR` can be used to
-    specify the currently checked script's directory, as in
-    `source-path=SCRIPTDIR` or `source-path=SCRIPTDIR/../libs`. The special
-    path `TOPLEVELDIR` likewise specifies the directory of the toplevel script
-    being checked. Multiple paths accumulate, and `-P` takes precedence over
-    them.
+    specify the directory of the script containing the `source` statement, as
+    in `source-path=SCRIPTDIR` or `source-path=SCRIPTDIR/../libs`. In sourced
+    files, this differs from the special path `TOPLEVELDIR`, which always
+    specifies the directory of the toplevel script being checked. Multiple
+    paths accumulate, and `-P` takes precedence over them.
 
 **shell**
 :   Overrides the shell detected from the shebang.  This is useful for
@@ -328,7 +328,7 @@ it will read `key=value` pairs from it and treat them as file-wide directives.
 
 Here is an example `.shellcheckrc`:
 
-    # Look for 'source'd files relative to the checked script,
+    # Look for 'source'd files relative to the sourcing script,
     # and also look for absolute paths in /mnt/chroot
     source-path=SCRIPTDIR
     source-path=/mnt/chroot

@@ -120,7 +120,7 @@ options = [
         "List of optional checks to enable (or 'all')",
     Option "P" ["source-path"]
         (ReqArg (Flag "source-path") "SOURCEPATHS")
-        "Specify path when looking for sourced files (\"SCRIPTDIR\" for script's dir, \"TOPLEVELDIR\" for toplevel script's dir)",
+        "Specify path when looking for sourced files (\"SCRIPTDIR\" for sourcing script's dir, \"TOPLEVELDIR\" for toplevel script's dir)",
     Option "s" ["shell"]
         (ReqArg (Flag "shell") "SHELLNAME") $
         "Specify dialect (" ++ intercalate ", " supportedShellDialects ++ ")",
@@ -732,7 +732,7 @@ ioInterface options files onRcReadFailure = do
             case sources of
                 Nothing -> return deflt
                 Just first -> return first
-        scriptdir = dropFileName toplevelScript
+        scriptdir = dropFileName currentFile
         topleveldir = dropFileName toplevelScript
         adjustPath str =
             case (splitDirectories str) of
