@@ -785,7 +785,7 @@ build t = do
                 linkRange start rest
                 return (rest:result)
 
-        T_Include _ t -> build t
+        T_Include _ scripts -> sequentially scripts
 
         T_IndexedElement _ indicesT valueT -> do
             indices <- sequentially indicesT

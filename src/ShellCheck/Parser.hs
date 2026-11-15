@@ -2320,7 +2320,7 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
 
                         let included = do
                             src <- subRead resolvedFile script
-                            return $ T_SourceCommand id1 t (T_Include id2 src)
+                            return $ T_SourceCommand id1 t (T_Include id2 [src])
 
                         let failed = do
                             parseNoteAtId fileId WarningC 1094

@@ -142,7 +142,7 @@ data InnerToken t =
     | Inner_T_Pipe String
     | Inner_T_CoProc (Maybe Token) t
     | Inner_T_CoProcBody t
-    | Inner_T_Include t
+    | Inner_T_Include [t]
     | Inner_T_SourceCommand t t
     | Inner_T_BatsTest String t
     deriving (Show, Eq, Functor, Foldable, Traversable)
@@ -249,7 +249,7 @@ pattern T_Function id a b name body = OuterToken id (Inner_T_Function a b name b
 pattern T_HereDoc id d q str l = OuterToken id (Inner_T_HereDoc d q str l)
 pattern T_HereString id word = OuterToken id (Inner_T_HereString word)
 pattern T_IfExpression id conditions elses = OuterToken id (Inner_T_IfExpression conditions elses)
-pattern T_Include id script = OuterToken id (Inner_T_Include script)
+pattern T_Include id scripts = OuterToken id (Inner_T_Include scripts)
 pattern T_IndexedElement id indices t = OuterToken id (Inner_T_IndexedElement indices t)
 pattern T_IoDuplicate id op num = OuterToken id (Inner_T_IoDuplicate op num)
 pattern T_IoFile id op file = OuterToken id (Inner_T_IoFile op file)
