@@ -151,6 +151,7 @@ data Annotation =
     DisableComment Integer Integer -- [from, to)
     | EnableComment String
     | SourceOverride String
+    | AssumeSourced String
     | ShellOverride String
     | SourcePath String
     | ExternalSources Bool

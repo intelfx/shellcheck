@@ -370,6 +370,39 @@ prop_globDirectiveSkipsSourcingFiles =
 prop_sourceArgumentIsNotGlobbed =
     [1091] == checkWithIncludes [("lib/a.sh", "")] "source \"lib/*.sh\""
 
+prop_assumeSourcedIncludesFile =
+    null $ checkWithIncludes [("lib", "foo=1")] "# shellcheck assume-sourced=lib\necho \"$foo\""
+
+prop_assumeSourcedIncludesGlob =
+    null $ checkWithIncludes
+                [("lib/a.sh", "a=1"), ("lib/b.sh", "b=1")]
+                "# shellcheck assume-sourced=lib/*.sh\necho \"$a $b\""
+
+prop_assumeSourcedWithoutFile =
+    [1091] == checkWithIncludes [] "# shellcheck assume-sourced=lib\ntrue"
+
+prop_assumeSourcedIgnoredWhenSourced =
+    [2154] == checkWithIncludes
+                [("lib", "# shellcheck assume-sourced=other\nfoo=1"), ("other", "bar=1")]
+                "source lib\necho \"$foo $bar\""
+
+prop_assumeSourcedSiblingsTerminate =
+    [2154] == checkWithSpec
+                [("lib/a.sh", "echo $1"), ("lib/b.sh", "# shellcheck assume-sourced=lib/*.sh\nb=1"), ("lib/c.sh", "# shellcheck assume-sourced=lib/*.sh\nc=1")]
+                emptyCheckSpec {
+                    csFilename = "lib/a.sh",
+                    csScript = "# shellcheck assume-sourced=lib/*.sh\necho \"$b $c $d\"",
+                    csExcludedWarnings = [2148],
+                    csCheckSourced = True
+                }
+
+prop_assumeSourcedFromRc = null result
+  where
+    f _ _ _ _ name = return name
+    result = checkWithRcIncludesAndSourcePath "assume-sourced=lib" [("lib", "foo=1")] f emptyCheckSpec {
+        csScript = "#!/bin/bash\necho \"$foo\""
+    }
+
 prop_filewideAnnotationBase = [2086] == check "#!/bin/sh\necho $1"
 prop_filewideAnnotation1 = null $
     check "#!/bin/sh\n# shellcheck disable=2086\necho $1"

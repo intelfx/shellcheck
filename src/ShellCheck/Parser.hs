@@ -1016,6 +1016,7 @@ prop_readAnnotation13 = isOk readAnnotation "# shellcheck disable=all,SC2034\n"
 prop_readAnnotation14 = isNotOk readAnnotation "# shellcheck disable=foo\n"
 prop_readAnnotation15 = isNotOk readAnnotation "# shellcheck disable='foo'\n"
 prop_readAnnotation16 = isNotOk readAnnotation "# shellcheck disable=SC2034-x\n"
+prop_readAnnotation17 = isOk readAnnotation "# shellcheck assume-sourced='lib/*.sh'\n"
 -- #3425: an invalid disable value should blame the value, not a missing '='
 prop_readAnnotationBadDisableMessage =
     "Unknown disable value 'foo'" `isInfixOf` rendered
@@ -1088,6 +1089,10 @@ readAnnotationWithoutPrefix sandboxed = do
             "source" -> do
                 filename <- quoted (many1 anyChar) <|> (many1 $ noneOf " \n")
                 return [SourceOverride filename]
+
+            "assume-sourced" -> do
+                filename <- quoted (many1 anyChar) <|> (many1 $ noneOf " \n")
+                return [AssumeSourced filename]
 
             "source-path" -> do
                 dirname <- quoted (many1 anyChar) <|> (many1 $ noneOf " \n")
@@ -3502,12 +3507,16 @@ readScriptFile sourced = do
                         let dialect = fromMaybe Bash $ msum
                                 [shellOverride, shellFromAnnotations annotations executable, shellFromFilename filename]
                         modifyState $ \state -> state { parseShellType = dialect }
+                    -- Only honored in the checked script: when sourced, the sourcing script provides them
+                    assumed <- if sourced
+                               then return []
+                               else catMaybes <$> mapM (includeAssumed annotationId) annotations
                     commands <- readCompoundListOrEmpty
                     id <- endSpan start
                     readPendingHereDocs
                     verifyEof
                     let script = T_Annotation annotationId annotations $
-                                    T_Script id shebang commands
+                                    T_Script id shebang (assumed ++ commands)
                     userstate <- getState
                     reparseIndices $ reattachHereDocs script (hereDocMap userstate)
                 else do
@@ -3516,6 +3525,19 @@ readScriptFile sourced = do
                     return $ T_Script id shebang []
 
   where
+    -- Include the files as if by a 'source' statement without a command
+    includeAssumed annotationId (AssumeSourced filename) = do
+        included <- includeSourceFiles annotationId True filename
+        forM included $ \scripts -> do
+            id1 <- getNewIdFor annotationId
+            id2 <- getNewIdFor annotationId
+            id3 <- getNewIdFor annotationId
+            id4 <- getNewIdFor annotationId
+            return $ T_SourceCommand id1
+                (T_Redirecting id2 [] $ T_SimpleCommand id3 [] [])
+                (T_Include id4 scripts)
+    includeAssumed _ _ = return Nothing
+
     verifyShebang pos s = do
         case isValidShell s of
             Just True -> return ()

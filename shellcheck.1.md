@@ -268,6 +268,16 @@ Here a shell brace group is used to suppress a warning on multiple lines:
 
 Valid keys are:
 
+**assume-sourced**
+:   Treats the given file as sourced before the start of the script. This can
+    be used for files in a library that rely on each other without sourcing
+    each other, as in `assume-sourced=SCRIPTDIR/../lib.sh`. The filename is
+    looked up as in a `source` directive, and may be a glob.
+
+    This directive is only considered when it is file-wide, and only when the
+    file is the script being checked. When the file is itself sourced, the
+    directive is ignored.
+
 **disable**
 :   Disables a comma separated list of error codes for the following command.
     The command can be a simple command like `echo foo`, or a compound command
