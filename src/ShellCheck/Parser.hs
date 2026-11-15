@@ -2302,10 +2302,11 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
                     then return (Right "", filename)
                     else do
                         allAnnotations <- getCurrentAnnotations True
-                        currentScript <- Mr.asks currentFilename
+                        toplevelScript <- Mr.asks currentFilename
+                        currentFile <- sourceName <$> getPosition
                         let paths = mapMaybe getSourcePath allAnnotations
                         let externalSources = listToMaybe $ mapMaybe getExternalSources allAnnotations
-                        resolved <- system $ siFindSource sys currentScript externalSources paths filename
+                        resolved <- system $ siFindSource sys toplevelScript currentFile externalSources paths filename
                         contents <- system $ siReadFile sys externalSources resolved
                         return (contents, resolved)
                 case input of

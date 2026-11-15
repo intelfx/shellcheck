@@ -310,8 +310,10 @@ Valid keys are:
     only ShellCheck's working directory is included). Absolute paths will also
     be rooted in these paths. The special path `SCRIPTDIR` can be used to
     specify the currently checked script's directory, as in
-    `source-path=SCRIPTDIR` or `source-path=SCRIPTDIR/../libs`. Multiple
-    paths accumulate, and `-P` takes precedence over them.
+    `source-path=SCRIPTDIR` or `source-path=SCRIPTDIR/../libs`. The special
+    path `TOPLEVELDIR` likewise specifies the directory of the toplevel script
+    being checked. Multiple paths accumulate, and `-P` takes precedence over
+    them.
 
 **shell**
 :   Overrides the shell detected from the shebang.  This is useful for

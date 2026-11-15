@@ -81,12 +81,13 @@ data SystemInterface m = SystemInterface {
     --   Read the file or return an error
     siReadFile :: Maybe Bool -> String -> m (Either ErrorMessage String),
     -- | Given:
-    --   the current script,
+    --   the toplevel script being checked,
+    --   the file containing the source statement,
     --   what annotations say about including external files (if anything)
     --   a list of source-path annotations in effect,
     --   and a sourced file,
     --   find the sourced file
-    siFindSource :: String -> Maybe Bool -> [String] -> String -> m FilePath,
+    siFindSource :: String -> String -> Maybe Bool -> [String] -> String -> m FilePath,
     -- | Get the configuration file (name, contents) for a filename
     siGetConfig :: String -> m (Maybe (FilePath, String))
 }
@@ -143,7 +144,7 @@ newSystemInterface :: Monad m => SystemInterface m
 newSystemInterface =
     SystemInterface {
         siReadFile = \_ _ -> return $ Left "Not implemented",
-        siFindSource = \_ _ _ name -> return name,
+        siFindSource = \_ _ _ _ name -> return name,
         siGetConfig = \_ -> return Nothing
     }
 
@@ -344,7 +345,7 @@ mockedSystemInterface files = (newSystemInterface :: SystemInterface Identity) {
         case find ((== file) . fst) files of
             Nothing -> Left "File not included in mock."
             Just (_, contents) -> Right contents
-    fs _ _ _ file = return file
+    fs _ _ _ _ file = return file
 
 mockRcFile rcfile mock = mock {
     siGetConfig = const . return $ Just (".shellcheckrc", rcfile)
