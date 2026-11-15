@@ -506,6 +506,7 @@ ioInterface options files onRcReadFailure = do
     return (newSystemInterface :: SystemInterface IO) {
         siReadFile = get cache inputs,
         siFindSource = findSourceFile inputs (sourcePaths options),
+        siFindSourceGlob = findSourceGlob inputs (sourcePaths options),
         siGetConfig = getConfig configCache
     }
   where
@@ -718,20 +719,42 @@ ioInterface options files onRcReadFailure = do
             b <- p x
             if b then pure (Just x) else acc
 
-    findSourceFile inputs sourcePathFlag toplevelScript currentFile rcSuggestsExternal sourcePathAnnotation original =
-        if isAbsolute original
-        then
-            let (_, relative) = splitDrive original
-            in find relative original
-        else
-            find original original
+    findSourceFile inputs sourcePathFlag toplevelScript currentFile rcSuggestsExternal sourcePathAnnotation original = do
+        sources <- findM ((allowable rcSuggestsExternal inputs) `andM` doesFileExist) $
+                    sourceCandidates sourcePathFlag toplevelScript currentFile sourcePathAnnotation original
+        return $ fromMaybe original sources
+
+    -- Use the first candidate location where the glob matches anything
+    findSourceGlob inputs sourcePathFlag toplevelScript currentFile rcSuggestsExternal sourcePathAnnotation excluded pattern = do
+        matching <- firstMatching candidates
+        allowed <- filterM (allowable rcSuggestsExternal inputs) matching
+        excludedPaths <- mapM normalize excluded
+        wanted <- filterM (fmap (`notElem` excludedPaths) . normalize) allowed
+        return $ case () of
+            _ | null matching -> Left $ "no files match " ++ pattern
+              | null allowed && rcSuggestsExternal == Just False ->
+                    Left $ pattern ++ " only matches files that were not specified as input, and external files were disabled via directive."
+              | null allowed ->
+                    Left $ pattern ++ " only matches files that were not specified as input (see shellcheck -x)."
+              | otherwise -> Right wanted
       where
-        find filename deflt = do
-            sources <- findM ((allowable rcSuggestsExternal inputs) `andM` doesFileExist) $
-                        (adjustPath filename):(map ((</> filename) . adjustPath) $ sourcePathFlag ++ sourcePathAnnotation)
-            case sources of
-                Nothing -> return deflt
-                Just first -> return first
+        candidates =
+            sourceCandidates sourcePathFlag toplevelScript currentFile sourcePathAnnotation pattern
+            ++ [pattern | isAbsolute pattern]
+        firstMatching [] = return []
+        firstMatching (candidate:rest) = do
+            found <- expandGlob candidate
+            if null found then firstMatching rest else return found
+
+    -- Locations to look for a sourced file, in order of preference.
+    -- Absolute paths are also rooted in the source paths.
+    sourceCandidates sourcePathFlag toplevelScript currentFile sourcePathAnnotation original =
+        adjustPath filename : map ((</> filename) . adjustPath) (sourcePathFlag ++ sourcePathAnnotation)
+      where
+        filename =
+            if isAbsolute original
+            then snd $ splitDrive original
+            else original
         scriptdir = dropFileName currentFile
         topleveldir = dropFileName toplevelScript
         adjustPath str =
@@ -739,6 +762,29 @@ ioInterface options files onRcReadFailure = do
                 ("SCRIPTDIR":rest) -> joinPath (scriptdir:rest)
                 ("TOPLEVELDIR":rest) -> joinPath (topleveldir:rest)
                 _ -> str
+
+    -- Expand a glob pattern into the matching regular files, in sorted order.
+    -- As in the shell, wildcards don't match a leading dot.
+    expandGlob pattern =
+        case splitDirectories pattern of
+            (root:rest) | isAbsolute root -> expand root rest
+            parts -> expand "" parts
+      where
+        expand dir [] = do
+            isFile <- doesFileExist dir
+            return [dir | isFile]
+        expand dir (part:rest)
+            | any (`elem` "*?[") part = do
+                entries <- listDirectory (if null dir then "." else dir)
+                    `catch` ((const $ return []) :: IOException -> IO [FilePath])
+                let matching = sort $ filter (matchesPart part) entries
+                concat <$> mapM (\entry -> expand (dir </> entry) rest) matching
+            | otherwise = expand (dir </> part) rest
+
+        -- The leading slash stops globToRegexString from matching at any depth
+        matchesPart part entry =
+            (take 1 entry /= "." || take 1 part == ".")
+            && ('/':entry) `matches` mkRegex (globToRegexString ('/':part))
 
 inputFile file = do
     (handle, shouldCache) <-

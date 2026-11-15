@@ -344,6 +344,32 @@ prop_sourceDirectiveDoesntFollowFile =
                 [("foo", "source bar"), ("bar", "baz=3")]
                 "#shellcheck source=foo\n. \"$1\"; echo \"$baz\""
 
+prop_canSourceGlobDirective =
+    null $ checkWithIncludes
+                [("lib/a.sh", "a=1"), ("lib/b.sh", "b=1"), ("other.sh", "")]
+                "for f in lib/*.sh; do\n  # shellcheck source=lib/*.sh\n  source \"$f\"\ndone\necho \"$a $b\""
+
+prop_globDirectiveIncludesEachFileOnce =
+    [2086, 2086] == checkRecursive
+                [("lib/a.sh", "echo $1"), ("lib/b.sh", "echo $2")]
+                "for f in lib/*.sh; do\n  # shellcheck source=lib/*.sh\n  source \"$f\"\ndone"
+
+prop_globDirectiveWithoutMatches =
+    [1091] == checkWithIncludes [] "# shellcheck source=lib/*.sh\nsource \"$1\""
+
+prop_globDirectiveSkipsSourcingFiles =
+    [2154] == checkWithSpec
+                [("lib/main.sh", "echo $1"), ("lib/a.sh", "# shellcheck source=lib/*.sh\nsource \"$1\"\na=1")]
+                emptyCheckSpec {
+                    csFilename = "lib/main.sh",
+                    csScript = "# shellcheck source=lib/*.sh\nsource \"$1\"\necho \"$a $c\"",
+                    csExcludedWarnings = [2148],
+                    csCheckSourced = True
+                }
+
+prop_sourceArgumentIsNotGlobbed =
+    [1091] == checkWithIncludes [("lib/a.sh", "")] "source \"lib/*.sh\""
+
 prop_filewideAnnotationBase = [2086] == check "#!/bin/sh\necho $1"
 prop_filewideAnnotation1 = null $
     check "#!/bin/sh\n# shellcheck disable=2086\necho $1"

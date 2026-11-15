@@ -2288,46 +2288,14 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
                 "ShellCheck can't follow non-constant source. Use a directive to specify location."
             return t
         Just filename -> do
-            proceed <- shouldFollow filename
-            if not proceed
-              then do
-                -- FIXME: This actually gets squashed without -a
-                parseNoteAtId fileId InfoC 1093
-                    "This file appears to be recursively sourced. Ignoring."
-                return t
-              else do
-                sys <- Mr.asks systemInterface
-                (input, resolvedFile) <-
-                    if filename == "/dev/null" -- always allow /dev/null
-                    then return (Right "", filename)
-                    else do
-                        allAnnotations <- getCurrentAnnotations True
-                        toplevelScript <- Mr.asks currentFilename
-                        currentFile <- sourceName <$> getPosition
-                        let paths = mapMaybe getSourcePath allAnnotations
-                        let externalSources = listToMaybe $ mapMaybe getExternalSources allAnnotations
-                        resolved <- system $ siFindSource sys toplevelScript currentFile externalSources paths filename
-                        contents <- system $ siReadFile sys externalSources resolved
-                        return (contents, resolved)
-                case input of
-                    Left err -> do
-                        parseNoteAtId fileId InfoC 1091 $
-                            "Not following: " ++ err
-                        return t
-                    Right script -> do
-                        id1 <- getNewIdFor cmdId
-                        id2 <- getNewIdFor cmdId
-
-                        let included = do
-                            src <- subRead resolvedFile script
-                            return $ T_SourceCommand id1 t (T_Include id2 [src])
-
-                        let failed = do
-                            parseNoteAtId fileId WarningC 1094
-                                "Parsing of sourced file failed. Ignoring it."
-                            return t
-
-                        included <|> failed
+            -- Only directives are expanded as globs: 'source *.sh' would source just the first match
+            included <- includeSourceFiles fileId (isJust override) filename
+            case included of
+                Nothing -> return t
+                Just scripts -> do
+                    id1 <- getNewIdFor cmdId
+                    id2 <- getNewIdFor cmdId
+                    return $ T_SourceCommand id1 t (T_Include id2 scripts)
   where
     getFile :: [Token] -> Maybe Token
     getFile (first:rest) =
@@ -2336,6 +2304,88 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
             Just "-p" -> rest !!! 1
             _ -> return first
     getFile _ = Nothing
+
+    -- If the word has a single expansion as the directory, try stripping it
+    -- This affects `$foo/bar` but not `${foo}-dir/bar` or `/foo/$file`
+    stripDynamicPrefix word =
+        case getWordParts word of
+            exp : rest | isStringExpansion exp -> do
+                str <- getLiteralString (T_NormalWord (Id 0) rest)
+                guard $ "/" `isPrefixOf` str
+                return $ "." ++ str
+            _ -> Nothing
+readSource t = return t
+
+-- Find and parse the file(s) to include for a sourced filename, reporting
+-- problems at the given id. Returns Nothing if nothing could be included.
+includeSourceFiles :: Monad m => Id -> Bool -> String -> SCParser m (Maybe [Token])
+includeSourceFiles fileId allowGlob filename =
+    if allowGlob && any (`elem` "*?[") filename
+    then includeGlob
+    else includeFile
+  where
+    includeFile = do
+        proceed <- shouldFollow filename
+        if not proceed
+          then do
+            -- FIXME: This actually gets squashed without -a
+            parseNoteAtId fileId InfoC 1093
+                "This file appears to be recursively sourced. Ignoring."
+            return Nothing
+          else do
+            sys <- Mr.asks systemInterface
+            (input, resolvedFile) <-
+                if filename == "/dev/null" -- always allow /dev/null
+                then return (Right "", filename)
+                else do
+                    (toplevelScript, currentFile, externalSources, paths) <- getSourceSettings
+                    resolved <- system $ siFindSource sys toplevelScript currentFile externalSources paths filename
+                    contents <- system $ siReadFile sys externalSources resolved
+                    return (contents, resolved)
+            case input of
+                Left err -> do
+                    parseNoteAtId fileId InfoC 1091 $
+                        "Not following: " ++ err
+                    return Nothing
+                Right script -> fmap (:[]) <$> parseSourced resolvedFile script
+
+    -- Files already being sourced are left out silently, so that a
+    -- library file can include all its siblings
+    includeGlob = do
+        sys <- Mr.asks systemInterface
+        (toplevelScript, currentFile, externalSources, paths) <- getSourceSettings
+        context <- getCurrentContexts
+        let excluded = toplevelScript : [name | ContextSource name <- context]
+        resolved <- system $ siFindSourceGlob sys toplevelScript currentFile externalSources paths excluded filename
+        case resolved of
+            Left err -> do
+                parseNoteAtId fileId InfoC 1091 $
+                    "Not following: " ++ err
+                return Nothing
+            Right files -> do
+                scripts <- catMaybes <$> mapM (includeMatch sys externalSources) files
+                return $ if null scripts then Nothing else Just scripts
+
+    includeMatch sys externalSources file = do
+        proceed <- shouldFollow file
+        if not proceed
+          then return Nothing
+          else do
+            contents <- system $ siReadFile sys externalSources file
+            case contents of
+                Left err -> do
+                    parseNoteAtId fileId InfoC 1091 $
+                        "Not following: " ++ err
+                    return Nothing
+                Right script -> parseSourced file script
+
+    getSourceSettings = do
+        allAnnotations <- getCurrentAnnotations True
+        toplevelScript <- Mr.asks currentFilename
+        currentFile <- sourceName <$> getPosition
+        let paths = mapMaybe getSourcePath allAnnotations
+        let externalSources = listToMaybe $ mapMaybe getExternalSources allAnnotations
+        return (toplevelScript, currentFile, externalSources, paths)
 
     getSourcePath t =
         case t of
@@ -2347,15 +2397,15 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
             ExternalSources b -> Just b
             _ -> Nothing
 
-    -- If the word has a single expansion as the directory, try stripping it
-    -- This affects `$foo/bar` but not `${foo}-dir/bar` or `/foo/$file`
-    stripDynamicPrefix word =
-        case getWordParts word of
-            exp : rest | isStringExpansion exp -> do
-                str <- getLiteralString (T_NormalWord (Id 0) rest)
-                guard $ "/" `isPrefixOf` str
-                return $ "." ++ str
-            _ -> Nothing
+    parseSourced name script =
+        let
+            included = Just <$> subRead name script
+            failed = do
+                parseNoteAtId fileId WarningC 1094
+                    "Parsing of sourced file failed. Ignoring it."
+                return Nothing
+        in
+            included <|> failed
 
     subRead name script =
         withContext (ContextSource name) $
@@ -2366,7 +2416,6 @@ readSource t@(T_Redirecting _ _ (T_SimpleCommand cmdId _ (cmd:args'))) = do
                 newState <- getState
                 setState $ newState { pendingHereDocs = pendingHereDocs oldState }
                 return result
-readSource t = return t
 
 
 prop_readPipeline = isOk readPipeline "! cat /etc/issue | grep -i ubuntu"

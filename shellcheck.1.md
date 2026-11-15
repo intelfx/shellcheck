@@ -305,6 +305,16 @@ Valid keys are:
     used to tell shellcheck where to look for a file whose name is determined
     at runtime, or to skip a source by telling it to use `/dev/null`.
 
+    The filename may be a glob using `*`, `?` and `[...]`, in which case all
+    matching files are included in sorted order. This is useful for
+    statements that source files in a loop:
+
+        # shellcheck source=SCRIPTDIR/lib.d/*.sh
+        for file in "$libdir"/*.sh; do source "$file"; done
+
+    Files that are already being sourced, including the checked script
+    itself, are left out of the matches.
+
 **source-path**
 :   Add a directory to the search path for `source`/`.` statements (by default,
     only ShellCheck's working directory is included). Absolute paths will also

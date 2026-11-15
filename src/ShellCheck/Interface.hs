@@ -63,6 +63,7 @@ module ShellCheck.Interface
     ) where
 
 import ShellCheck.AST
+import ShellCheck.Regex
 
 import Control.DeepSeq
 import Control.Monad.Identity
@@ -88,6 +89,15 @@ data SystemInterface m = SystemInterface {
     --   and a sourced file,
     --   find the sourced file
     siFindSource :: String -> String -> Maybe Bool -> [String] -> String -> m FilePath,
+    -- | Given:
+    --   the toplevel script being checked,
+    --   the file containing the source statement,
+    --   what annotations say about including external files (if anything)
+    --   a list of source-path annotations in effect,
+    --   a list of files to leave out (the scripts currently being sourced),
+    --   and a glob pattern of sourced files,
+    --   find all matching files in sorted order, or return an error
+    siFindSourceGlob :: String -> String -> Maybe Bool -> [String] -> [String] -> String -> m (Either ErrorMessage [FilePath]),
     -- | Get the configuration file (name, contents) for a filename
     siGetConfig :: String -> m (Maybe (FilePath, String))
 }
@@ -145,6 +155,7 @@ newSystemInterface =
     SystemInterface {
         siReadFile = \_ _ -> return $ Left "Not implemented",
         siFindSource = \_ _ _ _ name -> return name,
+        siFindSourceGlob = \_ _ _ _ _ _ -> return $ Left "Not implemented",
         siGetConfig = \_ -> return Nothing
     }
 
@@ -338,6 +349,7 @@ mockedSystemInterface :: [(String, String)] -> SystemInterface Identity
 mockedSystemInterface files = (newSystemInterface :: SystemInterface Identity) {
     siReadFile = rf,
     siFindSource = fs,
+    siFindSourceGlob = fsg,
     siGetConfig = const $ return Nothing
 }
   where
@@ -346,6 +358,17 @@ mockedSystemInterface files = (newSystemInterface :: SystemInterface Identity) {
             Nothing -> Left "File not included in mock."
             Just (_, contents) -> Right contents
     fs _ _ _ _ file = return file
+    fsg _ _ _ _ excluded pattern =
+        let re = mkRegex $ "^" ++ concatMap globChar pattern ++ "$"
+            matching = sort . filter (`matches` re) $ map fst files
+        in return $
+            if null matching
+            then Left $ "no files match " ++ pattern
+            else Right $ filter (`notElem` excluded) matching
+    globChar '*' = "[^/]*"
+    globChar '?' = "[^/]"
+    globChar c | c `elem` ".\\+()^$|[]{}" = ['\\', c]
+    globChar c = [c]
 
 mockRcFile rcfile mock = mock {
     siGetConfig = const . return $ Just (".shellcheckrc", rcfile)
